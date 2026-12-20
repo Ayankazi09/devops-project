@@ -78,7 +78,7 @@ Run the monitoring script:
 ./scripts/monitor.sh
 ```
 
-The monitoring system tracks disk, memory and CPU utilization while checking application health. All results are saved in timestamped log entries.
+The monitoring system tracks disk, memory and CPU utilization while checking application health. Results are recorded in timestamped entries in `logs/monitor.log`.
 
 ## Automated Setup
 
