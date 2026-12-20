@@ -78,7 +78,7 @@ Run the monitoring script:
 ./scripts/monitor.sh
 ```
 
-It checks disk usage, memory usage, CPU usage and application health. Results are recorded in `logs/monitor.log`.
+The monitoring script measures system resource consumption and verifies service availability. It stores monitoring information in the project log file.
 
 ## Automated Setup
 
