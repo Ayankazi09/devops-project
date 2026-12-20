@@ -1,17 +1,30 @@
 
 #!/bin/bash
-
 # DevOps Project Monitoring Script
 
-PROJECT_DIR="/home/rudo/devops-project"
+# Locate the project directory automatically
+PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+# Load environment configuration
+ENV_FILE="$PROJECT_DIR/config/app.env"
+
+if [ -f "$ENV_FILE" ]; then
+    set -a
+    source "$ENV_FILE"
+    set +a
+else
+    echo "ERROR: Configuration file not found: $ENV_FILE"
+    exit 1
+fi
+
 LOG_DIR="$PROJECT_DIR/logs"
 LOG_FILE="$LOG_DIR/monitor.log"
-HEALTH_URL="http://127.0.0.1/health"
 
-# Warning thresholds
-DISK_THRESHOLD=80
-MEMORY_THRESHOLD=80
-CPU_THRESHOLD=80
+# Configuration values with fallback defaults
+HEALTH_URL="${HEALTH_URL:-http://127.0.0.1/health}"
+DISK_THRESHOLD="${DISK_THRESHOLD:-80}"
+MEMORY_THRESHOLD="${MEMORY_THRESHOLD:-80}"
+CPU_THRESHOLD="${CPU_THRESHOLD:-80}"
 
 # Create log directory if it does not exist
 mkdir -p "$LOG_DIR"

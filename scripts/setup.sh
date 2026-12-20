@@ -10,6 +10,10 @@ set -Eeuo pipefail
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CURRENT_USER="${SUDO_USER:-$USER}"
 APP_DIR="$PROJECT_DIR/app"
+CONFIG_DIR="$PROJECT_DIR/config"
+ENV_FILE="$CONFIG_DIR/app.env"
+ENV_TEMPLATE="$CONFIG_DIR/app.env.example"
+
 APP_USER="devopsapp"
 APP_GROUP="devopsapp"
 
@@ -37,6 +41,7 @@ if [ ! -f "$APP_DIR/app.py" ] || [ ! -f "$APP_DIR/requirements.txt" ]; then
 fi
 
 echo "[1/8] Updating packages and installing dependencies..."
+
 sudo apt-get update
 sudo apt-get install -y \
     python3 \
@@ -57,14 +62,37 @@ echo "[2/8] Creating project directories..."
 
 mkdir -p "$PROJECT_DIR"/{app,config,docs,logs,scripts}
 
+# Create active environment configuration if it does not exist.
+if [ ! -f "$ENV_FILE" ]; then
+    if [ -f "$ENV_TEMPLATE" ]; then
+        cp "$ENV_TEMPLATE" "$ENV_FILE"
+        echo "Created active configuration from template."
+    else
+        echo "ERROR: Environment template not found: $ENV_TEMPLATE"
+        exit 1
+    fi
+else
+    echo "Existing environment configuration preserved."
+fi
+
+# Load application configuration.
+set -a
+source "$ENV_FILE"
+set +a
+
+# Provide defaults for optional configuration values.
+GUNICORN_WORKERS="${GUNICORN_WORKERS:-3}"
+GUNICORN_BIND="${GUNICORN_BIND:-127.0.0.1:5000}"
+HEALTH_URL="${HEALTH_URL:-http://127.0.0.1/health}"
+
 echo "[3/8] Creating application service account..."
 
 if ! id "$APP_USER" &>/dev/null; then
     sudo useradd --system \
-    	--user-group \
-    	--no-create-home \
-    	--shell /usr/sbin/nologin \
-    	"$APP_USER"
+        --user-group \
+        --no-create-home \
+        --shell /usr/sbin/nologin \
+        "$APP_USER"
 fi
 
 echo "[4/8] Setting up Python environment..."
@@ -96,6 +124,10 @@ find "$PROJECT_DIR" \
 # Restore executable permissions to project scripts.
 chmod 750 "$PROJECT_DIR/scripts/"*.sh
 
+# Allow the application service to read environment configuration.
+sudo chown "$CURRENT_USER:$APP_GROUP" "$ENV_FILE"
+chmod 640 "$ENV_FILE"
+
 # Allow the application service to write monitoring logs.
 sudo chown "$CURRENT_USER:$APP_GROUP" "$PROJECT_DIR/logs"
 chmod 2770 "$PROJECT_DIR/logs"
@@ -111,8 +143,9 @@ After=network.target
 User=$APP_USER
 Group=$APP_GROUP
 WorkingDirectory=$APP_DIR
+EnvironmentFile=$ENV_FILE
 Environment="PATH=$APP_DIR/venv/bin"
-ExecStart=$APP_DIR/venv/bin/gunicorn --no-control-socket --workers 3 --bind 127.0.0.1:5000 app:app
+ExecStart=$APP_DIR/venv/bin/gunicorn --no-control-socket --workers $GUNICORN_WORKERS --bind $GUNICORN_BIND app:app
 Restart=always
 RestartSec=5
 
@@ -122,21 +155,22 @@ EOF
 
 sudo systemctl daemon-reload
 sudo systemctl enable --now devopsapp
+sudo systemctl restart devopsapp
 
 echo "[7/8] Configuring Nginx reverse proxy..."
 
-sudo tee "$NGINX_CONFIG" > /dev/null <<'EOF'
+sudo tee "$NGINX_CONFIG" > /dev/null <<EOF
 server {
     listen 80;
     server_name _;
 
     location / {
-        proxy_pass http://127.0.0.1:5000;
+        proxy_pass http://$GUNICORN_BIND;
 
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Host \$host;
+        proxy_set_header X-Real-IP \$remote_addr;
+        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto \$scheme;
     }
 }
 EOF
@@ -182,5 +216,5 @@ echo "Nginx service:"
 sudo systemctl is-active nginx
 
 echo "Application health:"
-curl --fail --silent http://127.0.0.1/health
+curl --fail --silent "$HEALTH_URL"
 echo
